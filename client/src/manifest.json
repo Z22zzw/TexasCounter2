@@ -1,0 +1,32 @@
+{
+  "name": "牌局计分",
+  "appid": "__UNI__POKERSCORER",
+  "description": "线下德州扑克计分工具",
+  "versionName": "1.0.0",
+  "versionCode": 100,
+  "transformPx": false,
+  "mp-weixin": {
+    "appid": "",
+    "setting": {
+      "urlCheck": false,
+      "es6": true,
+      "minified": true
+    },
+    "usingComponents": true,
+    "requiredPrivateInfos": [],
+    "permission": {}
+  },
+  "h5": {
+    "title": "牌局计分",
+    "router": {
+      "mode": "hash",
+      "base": "/"
+    },
+    "async": {
+      "loading": "",
+      "error": "",
+      "delay": 200,
+      "timeout": 60000
+    }
+  }
+}

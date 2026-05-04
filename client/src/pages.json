@@ -1,0 +1,54 @@
+{
+  "pages": [
+    {
+      "path": "pages/index/index",
+      "style": {
+        "navigationBarTitleText": "牌局计分",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/room/room",
+      "style": {
+        "navigationBarTitleText": "房间",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/hand/hand",
+      "style": {
+        "navigationBarTitleText": "牌局",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/settlement/settlement",
+      "style": {
+        "navigationBarTitleText": "结算",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/history/history",
+      "style": {
+        "navigationBarTitleText": "历史记录",
+        "navigationStyle": "custom"
+      }
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "",
+    "navigationBarBackgroundColor": "#faf9f5",
+    "backgroundColor": "#faf9f5",
+    "backgroundColorTop": "#faf9f5",
+    "backgroundColorBottom": "#faf9f5",
+    "pageOrientation": "portrait"
+  },
+  "easycom": {
+    "autoscan": true,
+    "custom": {
+      "^v-(.*)": "@/components/v-$1.vue"
+    }
+  }
+}

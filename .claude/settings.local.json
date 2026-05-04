@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm install *)",
+      "Bash(npm view *)",
+      "Bash(node -e \"import\\('./src/index.js'\\).then\\(\\(\\) => { console.log\\('Server module loads OK'\\); process.exit\\(0\\) }\\).catch\\(e => { console.error\\(e.message\\); process.exit\\(1\\) }\\)\")",
+      "Bash(npx uni *)",
+      "Bash(node -e \"const m = require\\('@dcloudio/vite-plugin-uni'\\); console.log\\(Object.keys\\(m\\)\\)\")",
+      "Bash(rm vite.config.js)",
+      "Bash(npm ls *)",
+      "Bash(timeout 5 node src/index.js)",
+      "Bash(node -e ' *)",
+      "Bash(node --input-type=module -e ' *)",
+      "Bash(node --input-type=commonjs -e ' *)",
+      "Bash(git init *)",
+      "Bash(git remote *)",
+      "Bash(git add *)"
+    ]
+  }
+}

@@ -1,0 +1,124 @@
+// DESIGN.md Design Tokens → CSS Custom Properties
+// Warm-canvas editorial design system for poker scorer
+
+:root {
+  // ── Colors ──────────────────────────────────
+  --color-primary: #cc785c;
+  --color-primary-active: #a9583e;
+  --color-primary-disabled: #e6dfd8;
+  --color-ink: #141413;
+  --color-body: #3d3d3a;
+  --color-body-strong: #252523;
+  --color-muted: #6c6a64;
+  --color-muted-soft: #8e8b82;
+  --color-hairline: #e6dfd8;
+  --color-hairline-soft: #ebe6df;
+  --color-canvas: #faf9f5;
+  --color-surface-soft: #f5f0e8;
+  --color-surface-card: #efe9de;
+  --color-surface-cream-strong: #e8e0d2;
+  --color-surface-dark: #181715;
+  --color-surface-dark-elevated: #252320;
+  --color-surface-dark-soft: #1f1e1b;
+  --color-on-primary: #ffffff;
+  --color-on-dark: #faf9f5;
+  --color-on-dark-soft: #a09d96;
+  --color-accent-teal: #5db8a6;
+  --color-accent-amber: #e8a55a;
+  --color-success: #5db872;
+  --color-warning: #d4a017;
+  --color-error: #c64545;
+
+  // ── Typography ──────────────────────────────
+  --font-display: 'Tiempos Headline', 'Cormorant Garamond', 'EB Garamond', serif;
+  --font-body: 'StyreneB', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-code: 'JetBrains Mono', ui-monospace, monospace;
+
+  --text-display-xl: 64px;
+  --text-display-lg: 48px;
+  --text-display-md: 36px;
+  --text-display-sm: 28px;
+  --text-title-lg: 22px;
+  --text-title-md: 18px;
+  --text-title-sm: 16px;
+  --text-body-md: 16px;
+  --text-body-sm: 14px;
+  --text-caption: 13px;
+  --text-caption-uppercase: 12px;
+  --text-code: 14px;
+  --text-button: 14px;
+  --text-nav-link: 14px;
+
+  // ── Spacing ─────────────────────────────────
+  --space-xxs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  --space-xxl: 48px;
+  --space-section: 96px;
+
+  // ── Rounded ─────────────────────────────────
+  --rounded-xs: 4px;
+  --rounded-sm: 6px;
+  --rounded-md: 8px;
+  --rounded-lg: 12px;
+  --rounded-xl: 16px;
+  --rounded-pill: 9999px;
+  --rounded-full: 9999px;
+
+  // ── Semantic Aliases ────────────────────────
+  --score-up: #5db872;
+  --score-down: #c64545;
+  --bet-color: #5b8cb8;
+  --raise-color: #e8a55a;
+  --call-color: #5db872;
+  --check-color: #8e8b82;
+  --fold-color: #c64545;
+  --all-in-color: #c64545;
+  --pot-glow: #e8a55a;
+}
+
+// ── Global Resets (cross-platform: H5 + mini program) ──
+page, view, text, button, input, textarea, image, scroll-view, swiper, swiper-item,
+navigator, icon, picker, label, form, checkbox, radio, slider, switch, progress,
+rich-text, movable-view, video, canvas, map, web-view, ad, official-account,
+open-data, editor, cover-view, cover-image, functional-page-navigator,
+live-player, live-pusher, voip-room {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+/* #ifdef H5 */
+html, body, #app {
+  height: 100%;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overscroll-behavior: none;
+}
+/* #endif */
+
+page {
+  height: 100%;
+  font-family: var(--font-body);
+  font-size: var(--text-body-md);
+  font-weight: 400;
+  line-height: 1.55;
+  color: var(--color-body);
+  background-color: var(--color-canvas);
+}
+
+// ── Safe area for notched phones ───────────
+/* #ifdef H5 */
+.safe-area-top {
+  padding-top: constant(safe-area-inset-top);
+  padding-top: env(safe-area-inset-top);
+}
+
+.safe-area-bottom {
+  padding-bottom: constant(safe-area-inset-bottom);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+/* #endif */
