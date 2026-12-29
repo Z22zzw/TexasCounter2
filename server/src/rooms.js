@@ -1,5 +1,5 @@
 import { createRoom, createPlayer, createHand, createAction, createWinner, createTransfer } from './models.js'
-import { saveHand, saveAction, saveTransfer, saveWinners, getHandHistory, getTransferHistory } from './db.js'
+import { getNextHandNumber, saveSettledHand, saveTransfer, getHandHistory, getTransferHistory } from './db.js'
 
 // In-memory room state
 const rooms = new Map()
@@ -197,7 +197,7 @@ export function handleStartHand(socket, _, callback) {
   if (room.currentHandId) return callback({ ok: false, error: '当前有进行中的牌局' })
   if (room.players.length < 2) return callback({ ok: false, error: '至少需要 2 名玩家' })
 
-  const handNumber = getHandHistory(roomId, 1).length + 1
+  const handNumber = getNextHandNumber(roomId)
   const hand = createHand(handNumber)
   room.currentHandId = hand.id
 
@@ -257,8 +257,6 @@ export function handleRecordAction(socket, { action: actionData }, callback) {
   hand.actions.push(action)
   hand.potTotal += amount
   hand.currentRound = action.round
-
-  saveAction(action)
 
   const payload = {
     action: sanitizeAction(action),
@@ -341,9 +339,15 @@ export function handleSettleHand(socket, { winners: winnersData }, callback) {
     return callback({ ok: false, error: `分配总额 ${totalShare} 不等于奖池 ${hand.potTotal}` })
   }
 
-  hand.winners = winnersData.map(w =>
+  const winners = winnersData.map(w =>
     createWinner(w.playerId, w.playerName, w.share)
   )
+  try {
+    saveSettledHand({ ...hand, roomId, status: 'settled', winners })
+  } catch {
+    return callback({ ok: false, error: '无法保存牌局记录，请稍后重试' })
+  }
+  hand.winners = winners
   hand.status = 'settled'
 
   // Distribute winnings
@@ -351,15 +355,6 @@ export function handleSettleHand(socket, { winners: winnersData }, callback) {
     const player = room.players.find(p => p.id === w.playerId)
     if (player) player.score += w.share
   }
-
-  // Persist
-  saveHand({
-    ...hand,
-    roomId: room.id,
-    handNumber: hand.handNumber,
-    status: 'settled'
-  })
-  saveWinners(hand.id, hand.winners)
 
   room.currentHandId = null
 

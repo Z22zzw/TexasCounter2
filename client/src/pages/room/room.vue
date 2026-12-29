@@ -1,553 +1,227 @@
 <template>
-  <div class="room">
-    <ConnectionStatus />
+  <view v-if="room.settings && room.myPlayer" class="frame">
+    <view class="bar">
+      <ConnectionStatus />
+      <view class="row">
+        <button class="link" @click="history">历史记录</button>
+        <button class="link" @click="sheet = 'settings'">设置</button>
+      </view>
+    </view>
+    <view class="ticket">
+      <view class="spread">
+        <view class="grow">
+          <text class="muted">房间号</text>
+          <text class="figure code">{{ room.roomId }}</text>
+        </view>
+        <button class="copy" @click="copy">复制房号</button>
+      </view>
+      <view class="spread stub">
+        <view class="grow">
+          <text class="muted">我的积分</text>
+          <text class="number balance">{{ points(room.myPlayer.score) }}</text>
+        </view>
+        <text class="muted">{{ modes[room.settings.mode] }}模式</text>
+      </view>
+    </view>
+    <view class="section">
+      <text>积分榜</text>
+      <text class="muted">{{ room.connectedPlayers.length }} / {{ room.players.length }} 人在线</text>
+    </view>
+    <view class="panel board">
+      <view v-for="player in room.sortedPlayers" :key="player.id" class="line">
+        <PlayerCard :player="player" @adjust="adjust" />
+      </view>
+    </view>
+    <view v-if="room.isHost" class="spread options">
+      <button class="link" :disabled="!!hand" @click="reset">{{ noScores ? '设置起始分' : '重置积分' }}</button>
+      <text class="muted grow tip">{{ hand ? '结算后可以重置' : '点 ± 单独调分' }}</text>
+    </view>
+    <view v-if="!hand && room.players.length === 1" class="muted space">把房间号发给朋友，至少两人就能开始。</view>
+    <view v-else-if="!hand && noScores" class="muted space">{{ room.isHost ? '先设置起始分，就可以开始记分了。' : '等房主分配积分后就能开始记分。' }}</view>
+    <view v-if="hand" class="spread live space">
+      <text class="grow">第 {{ hand.handNumber }} 局 · {{ game.pendingSettlement ? '待结算' : rounds[hand.currentRound] }}</text>
+      <text class="number">奖池 {{ points(hand.potTotal) }}</text>
+    </view>
+    <view class="buttons space">
+      <button v-if="hand" class="primary" @click="enterHand">{{ game.pendingSettlement ? '继续结算' : '回到牌局' }}</button>
+      <button v-else-if="room.settings.mode !== 'transfer_only'" class="primary"
+        :disabled="busy || !sock.ready || room.players.length < 2" @click="start">开始新一局</button>
+      <button v-if="room.settings.mode !== 'pot_only'" class="transfer" :disabled="!sock.ready || room.players.length < 2" @click="sheet = 'transfer'">积分直转</button>
+    </view>
+    <button class="link leave" :disabled="busy" @click="leave">退出房间</button>
 
-    <!-- Top bar -->
-    <div class="room-topbar safe-area-top">
-      <div class="room-topbar__left">
-        <div class="room-topbar__roomid">#{{ room.roomId }}</div>
-        <button class="room-topbar__copy" @click="copyRoomId">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-            <rect x="5" y="5" width="9" height="9" rx="1.5" stroke="currentColor" stroke-width="1.5"/>
-            <path d="M3 11V3h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-          </svg>
-        </button>
-      </div>
-      <div class="room-topbar__right">
-        <button class="room-topbar__icon" @click="showHistory = true">
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-            <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.5"/>
-            <path d="M10 6v4l3 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-          </svg>
-        </button>
-        <button class="room-topbar__icon" @click="showSettings = true">
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-            <circle cx="10" cy="10" r="3" stroke="currentColor" stroke-width="1.5"/>
-            <path d="M10 1v3m0 12v3M1 10h3m12 0h3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-          </svg>
-        </button>
-      </div>
-    </div>
-
-    <!-- Scoreboard -->
-    <div class="room-scoreboard">
-      <div class="room-section-label">积分榜</div>
-      <PlayerCard
-        v-for="(p, i) in room.sortedPlayers"
-        :key="p.id"
-        :player="p"
-        :is-host="p.id === room.hostId"
-        :selected="p.id === room.playerId"
-      >
-        <template v-if="room.isHost" #extra>
-          <button class="room-score-btn room-score-btn--add" @click.stop="quickAddScore(p)">+</button>
-          <button class="room-score-btn room-score-btn--sub" @click.stop="quickSubScore(p)">-</button>
-        </template>
-      </PlayerCard>
-    </div>
-
-    <!-- Active hand banner -->
-    <div v-if="room.currentHand" class="room-hand-active">
-      <div class="room-hand-active__info">
-        <span class="room-hand-active__label">第 {{ room.currentHand.handNumber }} 局进行中</span>
-        <span class="room-hand-active__pot">奖池 {{ room.currentHand.potTotal.toLocaleString() }}</span>
-      </div>
-      <button class="room-hand-active__btn" @click="enterHand">
-        进入牌局
-      </button>
-    </div>
-
-    <!-- Bottom action bar -->
-    <div class="room-actions safe-area-bottom">
-      <button
-        v-if="showStartHand"
-        class="room-actions__primary"
-        @click="handleStartHand"
-      >
-        开始新一局
-      </button>
-      <button
-        v-if="showTransfer"
-        class="room-actions__transfer"
-        @click="showTransferPanel = true"
-      >
-        转账
-      </button>
-      <button
-        v-if="showStartHand"
-        class="room-actions__reset"
-        @click="confirmReset"
-      >
-        重置积分
-      </button>
-      <button
-        class="room-actions__leave"
-        @click="handleLeave"
-      >
-        退出房间
-      </button>
-    </div>
-
-    <!-- Transfer panel -->
-    <TransferPanel
-      :visible="showTransferPanel"
-      @close="showTransferPanel = false"
-      @success="onTransferSuccess"
-    />
-
-    <!-- Settings sheet -->
-    <BottomSheet :visible="showSettings" title="房间设置" tall @close="showSettings = false">
-      <RoomSettings v-if="room.isHost" />
-      <div v-else class="room-readonly">
-        <p>仅房主可修改设置</p>
-        <div class="room-readonly__item" v-for="(v, k) in room.settings" :key="k">
-          <span>{{ k }}</span>
-          <span>{{ v }}</span>
-        </div>
-      </div>
+    <TransferPanel v-if="sheet === 'transfer'" @close="close" />
+    <RoomSettings v-if="sheet === 'settings'" @close="close" />
+    <BottomSheet v-if="sheet === 'adjust' || sheet === 'reset'" :busy="busy"
+      :title="target ? '调整 ' + target.name + ' 的积分' : '设置全员起始分'" @close="close">
+      <view v-if="target" class="switcher">
+        <button :class="{ selected: !subtract }" @click="subtract = false">加分</button>
+        <button :class="{ selected: subtract }" @click="subtract = true">减分</button>
+      </view>
+      <text v-else class="muted">重置所有成员的积分，并作为新加入玩家的起始分。</text>
+      <label class="label" for="score">{{ target ? '调整分数' : '每人起始分' }}</label>
+      <input id="score" v-model="amount" class="field number" type="number" placeholder="输入整数" />
+      <QuickAmounts v-model="amount" :amounts="room.settings.transferQuickAmounts" />
+      <view v-if="target" class="spread space">
+        <text>当前 {{ points(target.score) }}</text>
+        <text v-if="valid" class="number">调整后 {{ points(target.score + delta) }}</text>
+      </view>
+      <text v-if="error" class="warning">{{ error }}</text>
+      <button class="primary space" :disabled="!valid || busy || !sock.ready" @click="saveScore">{{ target ? '确认调整' : '设置起始分' }}</button>
     </BottomSheet>
-
-    <!-- History sheet -->
-    <BottomSheet :visible="showHistory" title="历史记录" tall @close="showHistory = false">
-      <div class="room-history-list">
-        <div v-if="!history.length" class="room-history-empty">暂无历史记录</div>
-        <div v-for="h in history" :key="h.id" class="room-history-item">
-          <div class="room-history-item__head">
-            <span class="room-history-item__num">第 {{ h.hand_number }} 局</span>
-            <span class="room-history-item__pot">奖池 {{ h.pot_total }}</span>
-          </div>
-          <div class="room-history-item__winners">
-            <span v-for="w in h.winners" :key="w.id" class="room-history-item__winner">
-              {{ w.player_name }} +{{ w.share }}
-            </span>
-          </div>
-        </div>
-      </div>
-    </BottomSheet>
-  </div>
+  </view>
 </template>
 
 <script setup>
-import { ref, computed, inject, onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { storeToRefs } from 'pinia'
 import { useSocketStore } from '@/stores/socket.js'
 import { useRoomStore } from '@/stores/room.js'
 import { useHandStore } from '@/stores/hand.js'
-import { storeToRefs } from 'pinia'
-import ConnectionStatus from '@/components/ConnectionStatus.vue'
+import { confirmAction, points, rounds, modes, whole, notice, showRoom } from '@/utils/display.js'
 import PlayerCard from '@/components/PlayerCard.vue'
-import TransferPanel from '@/components/TransferPanel.vue'
 import BottomSheet from '@/components/BottomSheet.vue'
+import ConnectionStatus from '@/components/ConnectionStatus.vue'
+import QuickAmounts from '@/components/QuickAmounts.vue'
+import TransferPanel from '@/components/TransferPanel.vue'
 import RoomSettings from '@/components/RoomSettings.vue'
 
-const sock = useSocketStore()
 const room = useRoomStore()
-const handStore = useHandStore()
-const toast = inject('toast')
+const sock = useSocketStore()
+const game = useHandStore()
+const { hand } = storeToRefs(game)
+const sheet = ref('')
+const amount = ref('')
+const subtract = ref(false)
+const targetId = ref('')
+const error = ref('')
+const busy = ref(false)
+const noScores = computed(() => room.players.every(p => p.score === 0))
+const target = computed(() => room.players.find(p => p.id === targetId.value))
+const delta = computed(() => Number(amount.value) * (subtract.value ? -1 : 1))
+const valid = computed(() => sheet.value === 'reset'
+  ? !hand.value && whole(amount.value, true)
+  : !!target.value && whole(amount.value) && Number.isSafeInteger(target.value.score + delta.value))
 
-const { settings } = storeToRefs(room)
-
-const showTransferPanel = ref(false)
-const showSettings = ref(false)
-const showHistory = ref(false)
-const history = ref([])
-
-const showTransfer = computed(() =>
-  settings.value?.mode !== 'pot_only'
-)
-
-const showStartHand = computed(() =>
-  settings.value?.mode !== 'transfer_only' && !room.currentHandId
-)
-
+let unbind
 onMounted(() => {
-  if (!room.roomId) {
-    uni.redirectTo({ url: '/pages/index/index' })
-    return
-  }
-
-  // Setup hand event listeners
-  sock.on('hand_started', (data) => {
-    room.currentHandId = data.hand.id
-    room.currentHand = data.hand
-    handStore.applyHandStarted(data.hand)
-    uni.navigateTo({ url: '/pages/hand/hand' })
-  })
-
-  sock.on('action_recorded', (data) => {
-    handStore.applyActionRecorded(data.action, data.potTotal)
-    room.applyScoresUpdated(data.players)
-  })
-
-  sock.on('action_undone', (data) => {
-    handStore.applyActionUndone(data.actionId, data.potTotal)
-    room.applyScoresUpdated(data.players)
-  })
-
-  sock.on('round_changed', (data) => handStore.applyRoundChanged(data.round))
-  sock.on('hand_ended', (data) => handStore.applyHandEnded(data.hand))
-  sock.on('hand_settled', (data) => {
-    handStore.applyHandSettled(data.hand)
-    room.currentHandId = null
-    room.currentHand = null
-    room.applyScoresUpdated(data.players)
-  })
+  if (!room.roomId) return home()
+  unbind = room.listen(recover)
+  if (!sock.connected) sock.connect()
 })
+onUnmounted(() => unbind?.())
 
-onUnmounted(() => {
-  sock.off('hand_started')
-  sock.off('action_recorded')
-  sock.off('action_undone')
-  sock.off('round_changed')
-  sock.off('hand_ended')
-  sock.off('hand_settled')
-})
-
-async function copyRoomId() {
+async function recover() {
   try {
-    await uni.setClipboardData({ data: room.roomId })
-    toast.show('房号已复制', 'success')
-  } catch {
-    toast.show('复制失败', 'error')
-  }
-}
-
-async function handleStartHand() {
-  try {
-    await handStore.startHand()
-    room.currentHandId = handStore.hand.id
-    room.currentHand = handStore.hand
-    uni.navigateTo({ url: '/pages/hand/hand' })
+    await room.restore()
   } catch (e) {
-    toast.show(e.message, 'error')
+    notice(e.message)
+    home()
   }
 }
-
-function enterHand() {
-  uni.navigateTo({ url: '/pages/hand/hand' })
+function home() {
+  uni.reLaunch({ url: '/pages/index/index' })
 }
 
-async function quickAddScore(player) {
-  const amt = prompt('增加积分数量:')
-  if (amt) {
-    try {
-      await room.addScore(player.id, parseInt(amt))
-    } catch (e) { toast.show(e.message, 'error') }
+// This page stays mounted below the hand. One listener controls navigation
+// for remote changes, command acknowledgements and restored snapshots.
+watch(() => hand.value?.status, (status, previous) => {
+  if (!room.roomId) return
+  const pages = getCurrentPages()
+  const route = pages[pages.length - 1]?.route
+  if (status === 'active' && route === 'pages/room/room' && !sheet.value) enterHand()
+  // A reconnect can skip the previous settlement and land in the next hand.
+  if (status === 'active' && route === 'pages/settlement/settlement') {
+    uni.redirectTo({ url: '/pages/hand/hand' })
   }
-}
-
-async function quickSubScore(player) {
-  const amt = prompt('减少积分数量:')
-  if (amt) {
-    try {
-      await room.addScore(player.id, -parseInt(amt))
-    } catch (e) { toast.show(e.message, 'error') }
+  if (status === 'ended' && route === 'pages/hand/hand') {
+    uni.redirectTo({ url: '/pages/settlement/settlement' })
   }
-}
-
-async function confirmReset() {
-  const result = await new Promise(resolve => {
-    uni.showModal({
-      title: '重置积分',
-      content: '将所有人的积分重置为初始值？',
-      success: (res) => resolve(res.confirm)
-    })
-  })
-  if (result) {
-    try {
-      await room.resetScores()
-      toast.show('积分已重置', 'success')
-    } catch (e) { toast.show(e.message, 'error') }
+  if (!status && previous && (route === 'pages/hand/hand' || route === 'pages/settlement/settlement')) {
+    showRoom()
+    notice('本局已结算')
   }
-}
+})
 
-async function handleLeave() {
-  const result = await new Promise(resolve => {
-    uni.showModal({
-      title: '退出房间',
-      content: '确定要退出当前房间吗？',
-      success: (res) => resolve(res.confirm)
-    })
-  })
-  if (result) {
-    let newHostId = null
-    if (room.isHost && room.players.length > 1) {
-      const other = room.players.find(p => p.id !== room.playerId)
-      if (other) newHostId = other.id
-    }
-    await room.leaveRoom(newHostId)
-    uni.redirectTo({ url: '/pages/index/index' })
-  }
+function close() {
+  sheet.value = ''
+  error.value = ''
+  targetId.value = ''
 }
-
-function onTransferSuccess() {
-  toast.show('转账成功', 'success')
+watch(() => target.value?.id, id => {
+  if (sheet.value === 'adjust' && !id) close()
+})
+function adjust(player) {
+  targetId.value = player.id
+  subtract.value = false
+  amount.value = ''
+  sheet.value = 'adjust'
 }
-
-async function loadHistory() {
+function reset() {
+  targetId.value = ''
+  amount.value = room.settings.initialScore ? String(room.settings.initialScore) : ''
+  sheet.value = 'reset'
+}
+async function saveScore() {
+  if (!valid.value || busy.value) return
+  busy.value = true
   try {
-    const result = await sock.emit('get_history', {})
-    history.value = result.hands || []
-  } catch { /* ignore */ }
+    if (sheet.value === 'adjust') {
+      await room.send('add_score', { playerId: target.value.id, amount: delta.value })
+    } else {
+      const score = Number(amount.value)
+      if (!await confirmAction('重置全员积分？', '每人的现有积分都会改为 ' + points(score) + '，无法撤销。', '确认重置')) return
+      if (game.hand) throw new Error('请先结算当前牌局')
+      await room.send('reset_scores', { newInitialScore: score })
+    }
+    close()
+    notice('积分已更新')
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    busy.value = false
+  }
+}
+function copy() {
+  uni.setClipboardData({ data: room.roomId, fail: () => notice('无法复制，请手动分享六位房间号') })
+}
+function history() {
+  uni.navigateTo({ url: '/pages/history/history' })
+}
+function enterHand() {
+  uni.navigateTo({ url: game.pendingSettlement ? '/pages/settlement/settlement' : '/pages/hand/hand' })
+}
+async function start() {
+  if (busy.value || hand.value) return
+  busy.value = true
+  try {
+    await room.send('start_hand')
+  } catch (e) {
+    notice(e.message)
+  } finally {
+    busy.value = false
+  }
+}
+async function leave() {
+  const others = room.players.filter(p => p.id !== room.playerId)
+  const next = room.isHost && (others.find(p => p.isConnected) || others[0])
+  const warning = next ? '房主将转交给 ' + next.name + '。' : '将离开本房间。'
+  if (await confirmAction('退出房间？', warning + (hand.value ? '本局记录会保留。' : ''), '退出')) {
+    room.leave(next?.id)
+    home()
+  }
 }
 </script>
 
 <style lang="scss" scoped>
-.room {
-  min-height: 100vh;
-  background-color: var(--color-canvas);
-  padding-bottom: 120px;
-}
-
-.room-topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-md) var(--space-lg);
-  background-color: var(--color-canvas);
-  position: sticky;
-  top: 0;
-  z-index: 100;
-}
-
-.room-topbar__left {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-}
-
-.room-topbar__roomid {
-  font-family: var(--font-display);
-  font-size: var(--text-display-sm);
-  letter-spacing: -0.3px;
-  color: var(--color-ink);
-}
-
-.room-topbar__copy {
-  width: 32px;
-  height: 32px;
-  border: none;
-  border-radius: var(--rounded-full);
-  background: var(--color-surface-card);
-  color: var(--color-muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-.room-topbar__right {
-  display: flex;
-  gap: var(--space-xs);
-}
-
-.room-topbar__icon {
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--color-hairline);
-  border-radius: var(--rounded-full);
-  background: var(--color-canvas);
-  color: var(--color-ink);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-.room-scoreboard {
-  padding: 0 var(--space-lg);
-}
-
-.room-section-label {
-  font-size: var(--text-caption-uppercase);
-  font-weight: 500;
-  letter-spacing: 1.5px;
-  color: var(--color-muted);
-  margin-bottom: var(--space-sm);
-  text-transform: uppercase;
-}
-
-.room-scoreboard > .player-card {
-  margin-bottom: var(--space-xs);
-}
-
-.room-score-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--rounded-full);
-  border: 1px solid var(--color-hairline);
-  background: var(--color-canvas);
-  font-size: 16px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-left: 4px;
-
-  &--add { color: var(--color-success); }
-  &--sub { color: var(--color-error); }
-}
-
-.room-hand-active {
-  margin: var(--space-md) var(--space-lg);
-  padding: var(--space-md) var(--space-lg);
-  background-color: var(--color-surface-dark);
-  border-radius: var(--rounded-lg);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.room-hand-active__info {
-  display: flex;
-  flex-direction: column;
-}
-
-.room-hand-active__label {
-  font-size: var(--text-caption-uppercase);
-  font-weight: 500;
-  letter-spacing: 1.5px;
-  color: var(--color-on-dark);
-}
-
-.room-hand-active__pot {
-  font-family: var(--font-display);
-  font-size: var(--text-title-lg);
-  color: var(--color-accent-amber);
-  margin-top: 2px;
-}
-
-.room-hand-active__btn {
-  padding: var(--space-sm) var(--space-lg);
-  border: 1px solid var(--color-on-dark);
-  border-radius: var(--rounded-md);
-  background: transparent;
-  color: var(--color-on-dark);
-  font-family: var(--font-body);
-  font-size: var(--text-button);
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.room-actions {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  display: flex;
-  gap: var(--space-xs);
-  padding: var(--space-md) var(--space-lg);
-  background-color: var(--color-canvas);
-  border-top: 1px solid var(--color-hairline);
-  z-index: 100;
-}
-
-.room-actions__primary {
-  flex: 2;
-  height: 48px;
-  border: none;
-  border-radius: var(--rounded-md);
-  background-color: var(--color-primary);
-  color: var(--color-on-primary);
-  font-family: var(--font-body);
-  font-size: var(--text-title-sm);
-  font-weight: 500;
-  cursor: pointer;
-
-  &:active { background-color: var(--color-primary-active); }
-}
-
-.room-actions__transfer {
-  flex: 1;
-  height: 48px;
-  border: 1px solid var(--color-hairline);
-  border-radius: var(--rounded-md);
-  background-color: var(--color-canvas);
-  color: var(--color-primary);
-  font-family: var(--font-body);
-  font-size: var(--text-title-sm);
-  font-weight: 500;
-  cursor: pointer;
-
-  &:active { background-color: var(--color-surface-soft); }
-}
-
-.room-actions__reset {
-  flex: 1;
-  height: 48px;
-  border: 1px solid var(--color-hairline);
-  border-radius: var(--rounded-md);
-  background: var(--color-canvas);
-  color: var(--color-muted);
-  font-family: var(--font-body);
-  font-size: var(--text-body-sm);
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.room-actions__leave {
-  flex: 1;
-  height: 48px;
-  border: none;
-  background: transparent;
-  color: var(--color-muted-soft);
-  font-family: var(--font-body);
-  font-size: var(--text-body-sm);
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.room-readonly {
-  padding: var(--space-lg) 0;
-  color: var(--color-muted);
-}
-
-.room-readonly__item {
-  display: flex;
-  justify-content: space-between;
-  padding: var(--space-xs) 0;
-  font-size: var(--text-body-sm);
-}
-
-.room-history-list {
-  padding: var(--space-md) 0;
-}
-
-.room-history-empty {
-  text-align: center;
-  color: var(--color-muted-soft);
-  padding: var(--space-xl);
-}
-
-.room-history-item {
-  padding: var(--space-md);
-  background: var(--color-surface-card);
-  border-radius: var(--rounded-md);
-  margin-bottom: var(--space-sm);
-}
-
-.room-history-item__head {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: var(--space-xs);
-}
-
-.room-history-item__num {
-  font-weight: 500;
-  color: var(--color-ink);
-}
-
-.room-history-item__pot {
-  font-family: var(--font-display);
-  color: var(--color-ink);
-}
-
-.room-history-item__winners {
-  font-size: var(--text-body-sm);
-  color: var(--color-muted);
-}
-
-.room-history-item__winner {
-  margin-right: var(--space-md);
-  color: var(--color-success);
-}
+.code { letter-spacing: 2px; }
+.copy { background: var(--color-plate); color: var(--color-on-dark); border: 1px solid var(--color-rule-dark); }
+.balance { color: var(--color-coral-light); font-size: var(--text-title-lg); }
+.board { padding: 0 var(--space-md); }
+.line + .line { border-top: 1px solid var(--color-hairline); }
+.options { margin-top: var(--space-xxs); }
+.tip { text-align: right; }
+.live { padding: var(--space-sm); font-size: var(--text-body-sm); background: var(--color-mint); color: var(--color-teal-ink); border-radius: var(--rounded-md); }
+.transfer { min-height: 52px; font-size: var(--text-title-sm); }
+button.leave { margin: var(--space-sm) auto 0; color: var(--color-muted); }
 </style>

@@ -1,264 +1,64 @@
 <template>
-  <BottomSheet :visible="visible" title="转账" @close="$emit('close')">
-    <div class="tp-section">
-      <label class="tp-label">发送方</label>
-      <div class="tp-mode-switch">
-        <button
-          :class="{ active: mode === 'me' }"
-          @click="mode = 'me'; fromPlayerId = myPlayerId"
-        >
-          我转给
-        </button>
-        <button
-          :class="{ active: mode === 'other' }"
-          @click="mode = 'other'"
-        >
-          其他人转给...
-        </button>
-      </div>
-      <select
-        v-if="mode === 'other'"
-        :value="fromPlayerId"
-        class="tp-select"
-        @change="fromPlayerId = $event.target.value"
-      >
-        <option v-for="p in otherPlayers" :key="p.id" :value="p.id">
-          {{ p.name }} ({{ p.score }})
-        </option>
-      </select>
-    </div>
-
-    <div class="tp-section">
-      <label class="tp-label">接收方</label>
-      <select :value="toPlayerId" class="tp-select" @change="toPlayerId = $event.target.value">
-        <option value="" disabled>选择玩家</option>
-        <option
-          v-for="p in availableRecipients"
-          :key="p.id"
-          :value="p.id"
-        >
-          {{ p.name }} ({{ p.score }})
-        </option>
-      </select>
-    </div>
-
-    <div class="tp-section">
-      <label class="tp-label">金额</label>
-      <QuickAmounts
-        :amounts="transferAmounts"
-        v-model="amount"
-        @custom="showCustomInput = true"
-      />
-      <input
-        v-if="showCustomInput"
-        v-model.number="amount"
-        type="number"
-        class="tp-input"
-        placeholder="输入金额"
-        inputmode="numeric"
-      />
-    </div>
-
-    <div class="tp-summary" v-if="fromPlayer && toPlayer && amount > 0">
-      <span class="tp-summary__from">{{ fromPlayer.name }}</span>
-      <span class="tp-summary__arrow">→</span>
-      <span class="tp-summary__to">{{ toPlayer.name }}</span>
-      <span class="tp-summary__amt">{{ amount.toLocaleString() }}</span>
-    </div>
-
-    <button
-      class="tp-confirm"
-      :disabled="!canSubmit"
-      @click="handleSubmit"
-    >
-      确认转账 {{ amount > 0 ? amount.toLocaleString() : '' }}
+  <BottomSheet title="转出积分" :busy="busy" @close="emit('close')">
+    <view class="spread"><text>从 {{ room.myPlayer.name }} 转出</text><text class="muted">可用 {{ points(balance) }}</text></view>
+    <text class="label">转给谁</text>
+    <view class="row wrap">
+      <button v-for="player in others" :key="player.id" class="choice"
+        :class="{ chosen: selected === player.id }" :aria-pressed="selected === player.id" @click="selected = player.id">
+        {{ player.name }}{{ player.isConnected ? '' : '（离线）' }}
+      </button>
+    </view>
+    <text v-if="!others.length" class="muted">需要其他玩家加入后才能直转。</text>
+    <label for="transfer-points" class="label">转出积分</label>
+    <input id="transfer-points" v-model="amount" class="field number" type="number" placeholder="输入正整数" />
+    <QuickAmounts v-model="amount" :amounts="room.settings.transferQuickAmounts" :limit="balance" />
+    <text v-if="amount && Number(amount) > balance" class="warning">可用积分不足</text>
+    <text v-if="error" class="warning" role="alert">{{ error }}</text>
+    <button class="primary space" :disabled="!valid || busy || !sock.ready" @click="transfer">
+      {{ to ? '转给 ' + to.name : '请先选择接收人' }}
     </button>
   </BottomSheet>
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoomStore } from '@/stores/room.js'
-import { storeToRefs } from 'pinia'
+import { useSocketStore } from '@/stores/socket.js'
+import { points, whole, notice, confirmAction } from '@/utils/display.js'
 import BottomSheet from './BottomSheet.vue'
 import QuickAmounts from './QuickAmounts.vue'
 
-const props = defineProps({
-  visible: { type: Boolean, default: false }
-})
-
-const emit = defineEmits(['close', 'success'])
-
+defineOptions({ options: { styleIsolation: 'apply-shared' } })
+const emit = defineEmits(['close'])
 const room = useRoomStore()
-const { players, playerId: myPlayerId, settings } = storeToRefs(room)
+const sock = useSocketStore()
+const amount = ref('')
+const selected = ref('')
+const busy = ref(false)
+const error = ref('')
+const balance = computed(() => room.myPlayer.score)
+const others = computed(() => room.players.filter(p => p.id !== room.playerId))
+const to = computed(() => others.value.find(p => p.id === selected.value))
+const valid = computed(() => to.value && whole(amount.value) && Number(amount.value) <= balance.value)
 
-const mode = ref('me')
-const fromPlayerId = ref(myPlayerId.value)
-const toPlayerId = ref('')
-const amount = ref(null)
-const showCustomInput = ref(false)
-
-const otherPlayers = computed(() => players.value.filter(p => p.id !== myPlayerId.value))
-
-const availableRecipients = computed(() => {
-  const fromId = mode.value === 'me' ? myPlayerId.value : fromPlayerId.value
-  return players.value.filter(p => p.id !== fromId)
-})
-
-const fromPlayer = computed(() => players.value.find(p => p.id === fromPlayerId.value))
-const toPlayer = computed(() => players.value.find(p => p.id === toPlayerId.value))
-
-const transferAmounts = computed(() =>
-  settings.value?.transferQuickAmounts || [50, 100, 200, 500, 1000]
-)
-
-const canSubmit = computed(() =>
-  fromPlayer.value && toPlayer.value && amount.value > 0 &&
-  (mode.value === 'other' || fromPlayer.value.score >= amount.value)
-)
-
-async function handleSubmit() {
-  if (!canSubmit.value) return
+async function transfer() {
+  if (busy.value || !valid.value) return
+  busy.value = true
+  error.value = ''
+  const data = { toPlayerId: selected.value, amount: Number(amount.value) }
   try {
-    await room.makeTransfer(toPlayerId.value, amount.value)
-    emit('success')
+    if (!await confirmAction('确认直转？', '将 ' + points(data.amount) + ' 分转给 ' + to.value.name + '，完成后无法撤销。', '确认转出')) return
+    await room.send('make_transfer', data)
     emit('close')
-    resetForm()
+    notice('积分已转出')
   } catch (e) {
-    // error handled by caller
+    error.value = e.message
+  } finally {
+    busy.value = false
   }
-}
-
-function resetForm() {
-  mode.value = 'me'
-  fromPlayerId.value = myPlayerId.value
-  toPlayerId.value = ''
-  amount.value = null
-  showCustomInput.value = false
 }
 </script>
 
 <style lang="scss" scoped>
-.tp-section {
-  margin-bottom: var(--space-lg);
-}
-
-.tp-label {
-  display: block;
-  font-size: var(--text-caption-uppercase);
-  font-weight: 500;
-  letter-spacing: 1.5px;
-  color: var(--color-muted);
-  margin-bottom: var(--space-sm);
-  text-transform: uppercase;
-}
-
-.tp-mode-switch {
-  display: flex;
-  gap: var(--space-xs);
-  margin-bottom: var(--space-sm);
-
-  button {
-    flex: 1;
-    padding: var(--space-sm);
-    border: 1px solid var(--color-hairline);
-    border-radius: var(--rounded-md);
-    background: var(--color-canvas);
-    color: var(--color-muted);
-    font-family: var(--font-body);
-    font-size: var(--text-body-sm);
-    font-weight: 500;
-    cursor: pointer;
-    transition: all 0.12s ease;
-
-    &.active {
-      background-color: var(--color-primary);
-      color: var(--color-on-primary);
-      border-color: var(--color-primary);
-    }
-  }
-}
-
-.tp-select {
-  width: 100%;
-  padding: var(--space-sm);
-  border: 1px solid var(--color-hairline);
-  border-radius: var(--rounded-md);
-  background-color: var(--color-canvas);
-  color: var(--color-ink);
-  font-family: var(--font-body);
-  font-size: var(--text-body-md);
-  height: 44px;
-  outline: none;
-
-  &:focus {
-    border-color: var(--color-primary);
-  }
-}
-
-.tp-input {
-  width: 100%;
-  margin-top: var(--space-sm);
-  padding: var(--space-sm);
-  border: 1px solid var(--color-hairline);
-  border-radius: var(--rounded-md);
-  background-color: var(--color-canvas);
-  color: var(--color-ink);
-  font-family: var(--font-display);
-  font-size: var(--text-display-sm);
-  height: 48px;
-  text-align: center;
-  outline: none;
-
-  &:focus {
-    border-color: var(--color-primary);
-  }
-}
-
-.tp-summary {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-sm);
-  padding: var(--space-md);
-  background-color: var(--color-surface-card);
-  border-radius: var(--rounded-md);
-  margin-bottom: var(--space-lg);
-  font-size: var(--text-title-sm);
-  font-weight: 500;
-}
-
-.tp-summary__from { color: var(--color-error); }
-.tp-summary__to { color: var(--color-success); }
-.tp-summary__arrow { color: var(--color-muted); }
-.tp-summary__amt {
-  font-family: var(--font-display);
-  font-size: var(--text-display-sm);
-  color: var(--color-ink);
-  margin-left: var(--space-xs);
-}
-
-.tp-confirm {
-  width: 100%;
-  height: 48px;
-  border: none;
-  border-radius: var(--rounded-md);
-  background-color: var(--color-primary);
-  color: var(--color-on-primary);
-  font-family: var(--font-body);
-  font-size: var(--text-title-sm);
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.15s ease;
-
-  &:active {
-    background-color: var(--color-primary-active);
-  }
-
-  &:disabled {
-    background-color: var(--color-primary-disabled);
-    color: var(--color-muted);
-    pointer-events: none;
-  }
-}
+.choice { max-width: 100%; word-break: break-all; }
 </style>

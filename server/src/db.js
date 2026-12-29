@@ -7,9 +7,9 @@ const DB_PATH = path.join(__dirname, '..', 'data.db')
 
 let db
 
-export function getDb() {
+export function getDb(filename = DB_PATH) {
   if (!db) {
-    db = new Database(DB_PATH)
+    db = new Database(filename)
     db.pragma('journal_mode = WAL')
     db.pragma('foreign_keys = ON')
     initSchema()
@@ -106,6 +106,22 @@ export function saveWinners(handId, winners) {
     }
   })
   tx(handId, winners)
+}
+
+export function getNextHandNumber(roomId) {
+  return getDb().prepare(
+    'SELECT COALESCE(MAX(hand_number), 0) + 1 FROM hands WHERE room_id = ?'
+  ).pluck().get(roomId)
+}
+
+// Live actions can be undone. Only the final ledger belongs in settled history,
+// with the parent hand written before its foreign-key references.
+export function saveSettledHand(hand) {
+  getDb().transaction(() => {
+    saveHand(hand)
+    for (const action of hand.actions) saveAction(action)
+    saveWinners(hand.id, hand.winners)
+  })()
 }
 
 export function getHandHistory(roomId, limit = 50) {

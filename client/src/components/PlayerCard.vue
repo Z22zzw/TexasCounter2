@@ -1,147 +1,37 @@
 <template>
-  <div
-    class="player-card"
-    :class="{
-      selected,
-      disconnected: !player.isConnected,
-      clickable: !!$attrs.onClick
-    }"
-    @click="$emit('click')"
-  >
-    <div class="player-card__left">
-      <div class="player-card__avatar">
-        {{ player.name.charAt(0) }}
-      </div>
-      <div class="player-card__info">
-        <div class="player-card__name">
-          {{ player.name }}
-          <span v-if="isHost" class="player-card__host">👑</span>
-        </div>
-        <div v-if="handBet != null" class="player-card__bet">
-          本局: {{ handBet }}
-        </div>
-      </div>
-    </div>
-    <div class="player-card__right">
-      <div class="player-card__score" :class="scoreAnimClass">
-        {{ player.score.toLocaleString() }}
-      </div>
-      <div class="player-card__label">积分</div>
-    </div>
-  </div>
+  <view class="row seat">
+    <view class="avatar" :class="{ me: player.id === room.playerId }">
+      <text>{{ player.name.slice(0, 1) }}</text>
+      <view class="pin" :class="{ active: player.isConnected }" />
+    </view>
+    <view class="grow">
+      <view class="row wrap">
+        <text class="name">{{ player.name }}</text>
+        <text v-if="room.hostId === player.id" class="tag">房主</text>
+      </view>
+      <text class="muted">{{ player.id === room.playerId ? '我 · ' : '' }}{{ player.isConnected ? '在线' : '离线' }}</text>
+    </view>
+    <text class="score number">{{ points(player.score) }}</text>
+    <button v-if="room.isHost" class="link adjust" :aria-label="'调整' + player.name + '的积分'" @click="emit('adjust', player)">±</button>
+  </view>
 </template>
 
 <script setup>
-import { computed } from 'vue'
-
-const props = defineProps({
-  player: { type: Object, required: true },
-  isHost: { type: Boolean, default: false },
-  selected: { type: Boolean, default: false },
-  handBet: { type: Number, default: null },
-  scoreAnim: { type: String, default: '' }
-})
-
-defineEmits(['click'])
-
-const scoreAnimClass = computed(() => {
-  if (props.scoreAnim === 'up') return 'score-up-anim'
-  if (props.scoreAnim === 'down') return 'score-down-anim'
-  return ''
-})
+import { useRoomStore } from '@/stores/room.js'
+import { points } from '@/utils/display.js'
+defineOptions({ options: { styleIsolation: 'apply-shared' } })
+defineProps({ player: { type: Object, required: true } })
+const emit = defineEmits(['adjust'])
+const room = useRoomStore()
 </script>
 
 <style lang="scss" scoped>
-.player-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-md);
-  background-color: var(--color-surface-card);
-  border-radius: var(--rounded-lg);
-  border: 2px solid transparent;
-  transition: border-color 0.15s ease, opacity 0.2s ease;
-
-  &.selected {
-    border-color: var(--color-primary);
-  }
-
-  &.disconnected {
-    opacity: 0.5;
-  }
-
-  &.clickable {
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-
-    &:active {
-      background-color: var(--color-surface-cream-strong);
-    }
-  }
-}
-
-.player-card__left {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-.player-card__avatar {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--rounded-full);
-  background-color: var(--color-primary);
-  color: var(--color-on-primary);
-  font-family: var(--font-display);
-  font-size: var(--text-title-sm);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.player-card__info {
-  display: flex;
-  flex-direction: column;
-}
-
-.player-card__name {
-  font-family: var(--font-body);
-  font-size: var(--text-title-sm);
-  font-weight: 500;
-  color: var(--color-ink);
-  line-height: 1.4;
-}
-
-.player-card__host {
-  font-size: 12px;
-}
-
-.player-card__bet {
-  font-size: var(--text-caption);
-  color: var(--color-muted);
-  margin-top: 2px;
-}
-
-.player-card__right {
-  text-align: right;
-}
-
-.player-card__score {
-  font-family: var(--font-display);
-  font-size: var(--text-display-sm);
-  font-weight: 400;
-  letter-spacing: -0.3px;
-  color: var(--color-ink);
-  line-height: 1.2;
-}
-
-.player-card__label {
-  font-size: var(--text-caption-uppercase);
-  font-weight: 500;
-  letter-spacing: 1.5px;
-  color: var(--color-muted-soft);
-  text-transform: uppercase;
-  margin-top: 2px;
-}
+.seat { padding: var(--space-sm) 0; gap: var(--space-sm); }
+.avatar { position: relative; flex-shrink: 0; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; background: var(--color-surface-card); font-weight: 600; }
+.avatar.me { background: var(--color-coral-tint); color: var(--color-action); }
+.pin { position: absolute; bottom: 0; right: 0; width: 12px; height: 12px; border: 2px solid var(--color-paper); background: var(--color-muted-soft); border-radius: 50%; }
+.active { background: var(--color-teal-ink); }
+.name { font-weight: 600; }
+.score { font-size: var(--text-title-lg); max-width: 40%; text-align: right; }
+button.adjust { width: 44px; font-size: var(--text-title-lg); background: var(--color-surface-soft); }
 </style>
