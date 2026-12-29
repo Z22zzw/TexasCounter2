@@ -1,296 +1,97 @@
 <template>
-  <div class="ws">
-    <div class="ws-pot">
-      <div class="ws-pot__label">奖池总额</div>
-      <div class="ws-pot__value">{{ potTotal.toLocaleString() }}</div>
-    </div>
-
-    <div class="ws-section-label">选择赢家</div>
-
-    <div
-      v-for="(w, i) in winnerRows"
-      :key="i"
-      class="ws-row"
-    >
-      <select
-        :value="w.playerId"
-        class="ws-select"
-        @change="w.playerId = $event.target.value; onChange()"
-      >
-        <option value="" disabled>选择赢家</option>
-        <option
-          v-for="p in availablePlayers(i)"
-          :key="p.id"
-          :value="p.id"
-        >
-          {{ p.name }}
-        </option>
-      </select>
-      <div class="ws-share">
-        <input
-          :value="w.share"
-          type="number"
-          class="ws-share__input"
-          @input="w.share = Number($event.target.value); onChange()"
-        />
-      </div>
-      <button
-        v-if="winnerRows.length > 1"
-        class="ws-remove"
-        @click="removeRow(i)"
-      >
-        ✕
-      </button>
-    </div>
-
-    <div class="ws-actions">
-      <button class="ws-btn ws-btn--add" @click="addRow">
-        + 添加赢家
-      </button>
-      <button class="ws-btn ws-btn--split" @click="splitEvenly">
-        均分奖池
-      </button>
-    </div>
-
-    <div v-if="unallocated !== 0" class="ws-warning">
-      {{ unallocated > 0 ? `还有 ${unallocated.toLocaleString()} 未分配` : `超出 ${Math.abs(unallocated).toLocaleString()}` }}
-    </div>
-
-    <button
-      class="ws-confirm"
-      :disabled="!isValid"
-      @click="$emit('confirm', validWinners)"
-    >
-      确认分配
-    </button>
-  </div>
+  <view>
+    <view class="ticket">
+      <text class="muted">待分配奖池</text>
+      <text class="figure">{{ points(potTotal) }}</text>
+      <view class="spread stub">
+        <text class="muted">已选 {{ selected.length }} 人</text>
+        <text class="number remaining" aria-live="polite">{{ status }}</text>
+      </view>
+    </view>
+    <template v-if="potTotal">
+      <view class="section">
+        <text>选择获胜者</text>
+        <button class="link" :disabled="!selected.length || busy" @click="split">均分奖池</button>
+      </view>
+      <view class="panel list">
+        <view v-for="player in players" :key="player.id" class="row line">
+          <button class="choose grow" :class="{ winner: shares[player.id] != null }"
+            :aria-pressed="shares[player.id] != null" :disabled="busy" @click="toggle(player.id)">
+            <text class="tick">{{ shares[player.id] != null ? '✓' : '' }}</text>
+            <text class="grow">{{ player.name }}{{ player.isConnected ? '' : '（离线）' }}</text>
+          </button>
+          <input v-if="shares[player.id] != null" v-model="shares[player.id]" class="field number allocation"
+            :aria-label="player.name + '分得的积分'" type="number" :disabled="busy" />
+          <text v-else class="muted">未选</text>
+        </view>
+      </view>
+      <text class="muted space">可多选，点选后自动均分，也可以单独修改。余分按选择顺序依次分配。</text>
+    </template>
+    <text v-else class="muted empty">本局奖池为空，确认后将直接存入牌局记录。</text>
+    <text v-if="error" class="warning">{{ error }}</text>
+    <button class="primary space" :disabled="!valid || busy || offline" @click="confirm">{{ potTotal ? '确认分配' : '完成本局' }}</button>
+  </view>
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue'
-
+import { computed, ref } from 'vue'
+import { points, whole, confirmAction } from '@/utils/display.js'
+defineOptions({ options: { styleIsolation: 'apply-shared' } })
 const props = defineProps({
   potTotal: { type: Number, required: true },
-  players: { type: Array, required: true }
+  players: { type: Array, required: true },
+  busy: Boolean, offline: Boolean, error: String
 })
-
 const emit = defineEmits(['confirm'])
-
-const winnerRows = ref([{ playerId: '', share: 0 }])
-
-const unallocated = computed(() => {
-  const total = winnerRows.value.reduce((s, w) => s + (w.share || 0), 0)
-  return props.potTotal - total
+const shares = ref({})
+const selected = computed(() => Object.keys(shares.value))
+const left = computed(() => props.potTotal - Object.values(shares.value).reduce((sum, n) => sum + Number(n), 0))
+const valid = computed(() => left.value === 0 && selected.value.every(id =>
+  props.players.some(p => p.id === id) && whole(shares.value[id])))
+const status = computed(() => {
+  if (!Number.isFinite(left.value)) return '请输入整数'
+  if (left.value === 0) return valid.value ? '已分配完毕' : '每人至少 1 分'
+  return (left.value > 0 ? '还剩 ' : '超出 ') + points(Math.abs(left.value)) + ' 分'
 })
 
-const isValid = computed(() => {
-  return unallocated.value === 0 &&
-    winnerRows.value.every(w => w.playerId) &&
-    winnerRows.value.length > 0
-})
-
-const validWinners = computed(() =>
-  winnerRows.value
-    .filter(w => w.playerId && w.share > 0)
-    .map(w => {
-      const p = props.players.find(pl => pl.id === w.playerId)
-      return { playerId: w.playerId, playerName: p?.name || '', share: w.share }
-    })
-)
-
-function availablePlayers(currentIndex) {
-  const used = winnerRows.value
-    .filter((_, i) => i !== currentIndex)
-    .map(w => w.playerId)
-    .filter(Boolean)
-  return props.players.filter(p => !used.includes(p.id))
+function toggle(id) {
+  if (shares.value[id] == null) shares.value[id] = ''
+  else delete shares.value[id]
+  split()
 }
 
-function addRow() {
-  winnerRows.value.push({ playerId: '', share: 0 })
-}
-
-function removeRow(i) {
-  winnerRows.value.splice(i, 1)
-  onChange()
-}
-
-function splitEvenly() {
-  const count = winnerRows.value.length
-  const active = props.players.filter(p => p.isConnected)
-  if (active.length === 0) return
-
-  // Set first N connected players as winners
-  winnerRows.value = active.slice(0, Math.min(count, active.length)).map(p => ({
-    playerId: p.id,
-    share: 0
-  }))
-
-  // Split evenly
-  const share = Math.floor(props.potTotal / winnerRows.value.length)
-  const remainder = props.potTotal - share * winnerRows.value.length
-  winnerRows.value.forEach((w, i) => {
-    w.share = i === 0 ? share + remainder : share
+function split() {
+  const count = selected.value.length
+  if (!count) return
+  const base = Math.floor(props.potTotal / count)
+  const remainder = props.potTotal % count
+  selected.value.forEach((id, i) => {
+    shares.value[id] = String(base + (i < remainder ? 1 : 0))
   })
 }
 
-function onChange() {
-  // Reactive tracking
-}
-
-watch(() => props.potTotal, () => {
-  if (winnerRows.value.length === 1 && !winnerRows.value[0].share) {
-    winnerRows.value[0].share = props.potTotal
+async function confirm() {
+  if (!valid.value || props.busy) return
+  const winners = selected.value.map(id => ({
+    playerId: id,
+    playerName: props.players.find(p => p.id === id).name,
+    share: Number(shares.value[id])
+  }))
+  const summary = winners.map(w => w.playerName + ' +' + points(w.share)).join('，')
+  if (await confirmAction('完成结算？', (summary || '本局没有奖池积分') + '。结算后无法修改。', '确认结算')) {
+    emit('confirm', winners)
   }
-})
+}
 </script>
 
 <style lang="scss" scoped>
-.ws {
-  padding: var(--space-md) 0;
-}
-
-.ws-pot {
-  text-align: center;
-  margin-bottom: var(--space-xl);
-  padding: var(--space-lg);
-  background-color: var(--color-surface-card);
-  border-radius: var(--rounded-lg);
-}
-
-.ws-pot__label {
-  font-size: var(--text-caption-uppercase);
-  font-weight: 500;
-  letter-spacing: 1.5px;
-  color: var(--color-muted);
-  margin-bottom: var(--space-xs);
-}
-
-.ws-pot__value {
-  font-family: var(--font-display);
-  font-size: var(--text-display-md);
-  font-weight: 400;
-  letter-spacing: -0.5px;
-  color: var(--color-ink);
-}
-
-.ws-section-label {
-  font-size: var(--text-caption-uppercase);
-  font-weight: 500;
-  letter-spacing: 1.5px;
-  color: var(--color-muted);
-  margin-bottom: var(--space-sm);
-}
-
-.ws-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  margin-bottom: var(--space-sm);
-}
-
-.ws-select {
-  flex: 2;
-  padding: var(--space-sm);
-  border: 1px solid var(--color-hairline);
-  border-radius: var(--rounded-md);
-  background: var(--color-canvas);
-  color: var(--color-ink);
-  font-family: var(--font-body);
-  font-size: var(--text-body-md);
-  height: 44px;
-  outline: none;
-
-  &:focus { border-color: var(--color-primary); }
-}
-
-.ws-share {
-  flex: 1;
-}
-
-.ws-share__input {
-  width: 100%;
-  padding: var(--space-sm);
-  border: 1px solid var(--color-hairline);
-  border-radius: var(--rounded-md);
-  background: var(--color-canvas);
-  color: var(--color-ink);
-  font-family: var(--font-display);
-  font-size: var(--text-title-sm);
-  height: 44px;
-  text-align: center;
-  outline: none;
-
-  &:focus { border-color: var(--color-primary); }
-}
-
-.ws-remove {
-  width: 32px;
-  height: 32px;
-  border: none;
-  border-radius: var(--rounded-full);
-  background: var(--color-surface-card);
-  color: var(--color-muted);
-  font-size: 14px;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.ws-actions {
-  display: flex;
-  gap: var(--space-sm);
-  margin: var(--space-md) 0;
-}
-
-.ws-btn {
-  flex: 1;
-  padding: var(--space-sm);
-  border: 1px solid var(--color-hairline);
-  border-radius: var(--rounded-md);
-  background: var(--color-canvas);
-  color: var(--color-ink);
-  font-family: var(--font-body);
-  font-size: var(--text-body-sm);
-  font-weight: 500;
-  cursor: pointer;
-
-  &--add {
-    border-style: dashed;
-    color: var(--color-primary);
-  }
-
-  &--split {
-    background: var(--color-surface-card);
-  }
-}
-
-.ws-warning {
-  text-align: center;
-  color: var(--color-error);
-  font-size: var(--text-body-sm);
-  font-weight: 500;
-  padding: var(--space-sm);
-  margin-bottom: var(--space-md);
-}
-
-.ws-confirm {
-  width: 100%;
-  height: 48px;
-  border: none;
-  border-radius: var(--rounded-md);
-  background-color: var(--color-primary);
-  color: var(--color-on-primary);
-  font-family: var(--font-body);
-  font-size: var(--text-title-sm);
-  font-weight: 500;
-  cursor: pointer;
-
-  &:active { background-color: var(--color-primary-active); }
-
-  &:disabled {
-    background-color: var(--color-primary-disabled);
-    color: var(--color-muted);
-    pointer-events: none;
-  }
-}
+.figure { margin-top: var(--space-xs); }
+.remaining { color: var(--color-coral-light); }
+.list { padding: 0 var(--space-md); }
+.line { min-height: 72px; }
+.line + .line { border-top: 1px solid var(--color-hairline); }
+button.choose { padding: 0; text-align: left; background: transparent; font-size: var(--text-title-sm); gap: var(--space-sm); }
+.tick { width: 24px; line-height: 22px; height: 24px; border-radius: var(--rounded-sm); text-align: center; border: 1px solid var(--color-paper-line); color: var(--color-paper); }
+.winner .tick { background: var(--color-teal-ink); border-color: var(--color-teal-ink); }
+.allocation { width: 38%; text-align: right; }
 </style>

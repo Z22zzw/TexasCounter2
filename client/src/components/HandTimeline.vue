@@ -1,145 +1,58 @@
 <template>
-  <div class="ht">
-    <div v-if="!actions.length" class="ht-empty">
-      暂无投注记录
-    </div>
-    <div
-      v-for="a in actions"
-      :key="a.id"
-      class="ht-item"
-      :class="{ 'ht-item--undoable': canUndo(a) }"
-    >
-      <div class="ht-item__round" :class="`round-${a.round}`">
-        {{ roundShort(a.round) }}
-      </div>
-      <div class="ht-item__body">
-        <span class="ht-item__player">{{ a.playerName }}</span>
-        <span class="ht-item__action">{{ actionText(a) }}</span>
-        <span v-if="a.amount > 0" class="ht-item__amount">{{ a.amount }}</span>
-      </div>
-      <button
-        v-if="canUndo(a)"
-        class="ht-item__undo"
-        @click="$emit('undo', a.id)"
-      >
-        撤销
-      </button>
-    </div>
-  </div>
+  <view class="ledger">
+    <view class="section">
+      <text>本局流水</text>
+      <text class="muted">{{ game.recentActions.length }} 笔</text>
+    </view>
+    <view v-if="!game.recentActions.length" class="empty panel muted">第一笔记分会出现在这里。</view>
+    <view v-else class="panel entries">
+      <view v-for="entry in game.recentActions" :key="entry.id" class="row item">
+        <text class="tag">{{ rounds[entry.round] }}</text>
+        <text class="grow">{{ entry.playerName }} · {{ actions[entry.type] }}</text>
+        <text v-if="entry.amount" class="number">{{ points(entry.amount) }}</text>
+        <button v-if="canUndo(entry)" class="link" :disabled="busy || !sock.ready" @click="undo(entry.id)">撤销</button>
+      </view>
+    </view>
+    <text v-if="game.isActive && room.settings.allowUndoAction" class="muted space">仅可在 10 秒内撤销自己提交的记分。</text>
+  </view>
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
+import { useRoomStore } from '@/stores/room.js'
+import { useHandStore } from '@/stores/hand.js'
+import { useSocketStore } from '@/stores/socket.js'
+import { actions, rounds, notice, points } from '@/utils/display.js'
 
-const props = defineProps({
-  actions: { type: Array, default: () => [] },
-  myPlayerId: { type: String, default: '' },
-  undoEnabled: { type: Boolean, default: true }
-})
-
-defineEmits(['undo'])
-
-function roundShort(r) {
-  const map = { preflop: 'Pre', flop: 'Flop', turn: 'Turn', river: 'Riv' }
-  return map[r] || r
+defineOptions({ options: { styleIsolation: 'apply-shared' } })
+const room = useRoomStore()
+const game = useHandStore()
+const sock = useSocketStore()
+const busy = ref(false)
+const now = ref(Date.now())
+let clock
+onMounted(() => { clock = setInterval(() => { now.value = Date.now() }, 1000) })
+onUnmounted(() => clearInterval(clock))
+function canUndo(entry) {
+  return game.isActive && room.settings.allowUndoAction && entry.recordedBy === room.playerId &&
+    now.value - entry.createdAt < 10000
 }
-
-function actionText(a) {
-  const map = {
-    bet: '下注', raise: '加注', call: '跟注',
-    check: '过牌', fold: '弃牌', all_in: 'ALL IN'
+async function undo(actionId) {
+  if (busy.value) return
+  busy.value = true
+  try {
+    await room.send('undo_action', { actionId })
+  } catch (e) {
+    notice(e.message)
+  } finally {
+    busy.value = false
   }
-  return map[a.type] || a.type
-}
-
-function canUndo(a) {
-  if (!props.undoEnabled) return false
-  if (a.recordedBy !== props.myPlayerId) return false
-  if (Date.now() - a.createdAt > 10000) return false
-  return true
 }
 </script>
 
 <style lang="scss" scoped>
-.ht {
-  padding: var(--space-sm) 0;
-}
-
-.ht-empty {
-  text-align: center;
-  color: var(--color-muted-soft);
-  font-size: var(--text-body-sm);
-  padding: var(--space-lg);
-}
-
-.ht-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  border-radius: var(--rounded-md);
-  margin-bottom: var(--space-xxs);
-  background-color: var(--color-surface-card);
-  transition: background-color 0.12s ease;
-
-  &--undoable {
-    background-color: var(--color-surface-soft);
-  }
-}
-
-.ht-item__round {
-  padding: 2px 8px;
-  border-radius: var(--rounded-pill);
-  font-size: var(--text-caption-uppercase);
-  font-weight: 500;
-  letter-spacing: 1px;
-  white-space: nowrap;
-  background-color: var(--color-surface-cream-strong);
-  color: var(--color-muted);
-
-  &.round-preflop { background: #e8e0d2; color: #6c6a64; }
-  &.round-flop { background: #d4e0e8; color: #4a6a7a; }
-  &.round-turn { background: #d8e4d0; color: #4a6a3a; }
-  &.round-river { background: #e0d4e8; color: #6a4a7a; }
-}
-
-.ht-item__body {
-  flex: 1;
-  font-size: var(--text-body-sm);
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-}
-
-.ht-item__player {
-  font-weight: 500;
-  color: var(--color-ink);
-}
-
-.ht-item__action {
-  color: var(--color-muted);
-}
-
-.ht-item__amount {
-  font-family: var(--font-display);
-  font-weight: 500;
-  color: var(--color-ink);
-  margin-left: auto;
-}
-
-.ht-item__undo {
-  padding: 4px 12px;
-  border: 1px solid var(--color-error);
-  border-radius: var(--rounded-pill);
-  background: transparent;
-  color: var(--color-error);
-  font-size: var(--text-caption);
-  font-weight: 500;
-  cursor: pointer;
-
-  &:active {
-    background: var(--color-error);
-    color: #fff;
-  }
-}
+.entries { padding: 0 var(--space-sm); }
+.item { min-height: 55px; padding: var(--space-xxs) 0; font-size: var(--text-body-sm); }
+.item + .item { border-top: 1px solid var(--color-hairline); }
+.number { max-width: 32%; }
 </style>

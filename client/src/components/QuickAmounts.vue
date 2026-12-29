@@ -1,79 +1,23 @@
 <template>
-  <div class="quick-amounts">
-    <button
-      v-for="amt in amounts"
-      :key="amt"
-      class="qamt-btn"
-      :class="{ active: modelValue === amt }"
-      @click="$emit('update:modelValue', amt); $emit('select', amt)"
-    >
-      {{ formatAmount(amt) }}
-    </button>
-    <button
-      class="qamt-btn custom"
-      :class="{ active: isCustom }"
-      @click="$emit('custom')"
-    >
-      自定义
-    </button>
-  </div>
+  <view class="row wrap space">
+    <button v-for="n in amounts" :key="n" class="choice number quick"
+      :class="{ chosen: Number(modelValue) === n }" :aria-pressed="Number(modelValue) === n"
+      :disabled="disabled || n > limit" @click="emit('update:modelValue', String(n))">{{ points(n) }}</button>
+  </view>
 </template>
 
 <script setup>
-import { computed } from 'vue'
-
-const props = defineProps({
-  amounts: { type: Array, default: () => [10, 25, 50, 100, 200] },
-  modelValue: { type: Number, default: null }
+import { points } from '@/utils/display.js'
+defineOptions({ options: { styleIsolation: 'apply-shared' } })
+defineProps({
+  modelValue: [String, Number],
+  amounts: { type: Array, required: true },
+  disabled: Boolean,
+  limit: { type: Number, default: Number.MAX_SAFE_INTEGER }
 })
-
-defineEmits(['update:modelValue', 'select', 'custom'])
-
-const isCustom = computed(() =>
-  props.modelValue != null && !props.amounts.includes(props.modelValue)
-)
-
-function formatAmount(n) {
-  if (n >= 1000) return (n / 1000).toFixed(n % 1000 === 0 ? 0 : 1) + 'K'
-  return String(n)
-}
+const emit = defineEmits(['update:modelValue'])
 </script>
 
 <style lang="scss" scoped>
-.quick-amounts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-}
-
-.qamt-btn {
-  padding: var(--space-xs) var(--space-md);
-  border: 1px solid var(--color-hairline);
-  border-radius: var(--rounded-md);
-  background-color: var(--color-canvas);
-  color: var(--color-ink);
-  font-family: var(--font-body);
-  font-size: var(--text-button);
-  font-weight: 500;
-  line-height: 1;
-  height: 36px;
-  cursor: pointer;
-  transition: all 0.12s ease;
-  -webkit-tap-highlight-color: transparent;
-
-  &.active {
-    background-color: var(--color-primary);
-    color: var(--color-on-primary);
-    border-color: var(--color-primary);
-  }
-
-  &.custom {
-    color: var(--color-primary);
-    border-style: dashed;
-  }
-
-  &:active:not(.active) {
-    background-color: var(--color-surface-soft);
-  }
-}
+.quick { flex: 1 0 auto; padding: 0 var(--space-sm); }
 </style>

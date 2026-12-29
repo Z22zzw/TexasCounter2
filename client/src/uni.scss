@@ -1,9 +1,22 @@
 // DESIGN.md Design Tokens → CSS Custom Properties
 // Warm-canvas editorial design system for poker scorer
 
-:root {
+@mixin table-theme {
   // ── Colors ──────────────────────────────────
   --color-primary: #cc785c;
+  --color-action: #9b472e;
+  --color-paper: #fffdf8;
+  --color-paper-line: #cfc5b8;
+  --color-teal-ink: #25695d;
+  --color-mint: #e0f2ea;
+  --color-coral-tint: #f8e6da;
+  --color-alert: #a03730;
+  --color-overlay: rgba(24, 23, 21, 0.46);
+  --color-rule-dark: #494640;
+  --color-dim: #ccc6bd;
+  --color-coral-light: #ffaf8f;
+  --color-shadow: rgba(41, 31, 20, .13);
+  --color-plate: #322e2b;
   --color-primary-active: #a9583e;
   --color-primary-disabled: #e6dfd8;
   --color-ink: #141413;
@@ -30,7 +43,7 @@
   --color-error: #c64545;
 
   // ── Typography ──────────────────────────────
-  --font-display: 'Tiempos Headline', 'Cormorant Garamond', 'EB Garamond', serif;
+  --font-display: 'Tiempos Headline', Georgia, 'Songti SC', 'Noto Serif CJK SC', serif;
   --font-body: 'StyreneB', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-code: 'JetBrains Mono', ui-monospace, monospace;
 
@@ -79,46 +92,3 @@
   --all-in-color: #c64545;
   --pot-glow: #e8a55a;
 }
-
-// ── Global Resets (cross-platform: H5 + mini program) ──
-page, view, text, button, input, textarea, image, scroll-view, swiper, swiper-item,
-navigator, icon, picker, label, form, checkbox, radio, slider, switch, progress,
-rich-text, movable-view, video, canvas, map, web-view, ad, official-account,
-open-data, editor, cover-view, cover-image, functional-page-navigator,
-live-player, live-pusher, voip-room {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-}
-
-/* #ifdef H5 */
-html, body, #app {
-  height: 100%;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  overscroll-behavior: none;
-}
-/* #endif */
-
-page {
-  height: 100%;
-  font-family: var(--font-body);
-  font-size: var(--text-body-md);
-  font-weight: 400;
-  line-height: 1.55;
-  color: var(--color-body);
-  background-color: var(--color-canvas);
-}
-
-// ── Safe area for notched phones ───────────
-/* #ifdef H5 */
-.safe-area-top {
-  padding-top: constant(safe-area-inset-top);
-  padding-top: env(safe-area-inset-top);
-}
-
-.safe-area-bottom {
-  padding-bottom: constant(safe-area-inset-bottom);
-  padding-bottom: env(safe-area-inset-bottom);
-}
-/* #endif */

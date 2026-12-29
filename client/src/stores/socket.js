@@ -1,51 +1,32 @@
 import { defineStore } from 'pinia'
-import { getSocket, connectSocket, disconnectSocket, emit } from '@/utils/socket.js'
+import { connectSocket, getSocket, emit } from '@/utils/socket.js'
 
 export const useSocketStore = defineStore('socket', {
-  state: () => ({
-    connected: false,
-    connecting: false,
-    error: null
-  }),
-
+  state: () => ({ connected: false, connecting: false, restoring: false, bound: false }),
+  getters: {
+    ready: state => state.connected && !state.restoring
+  },
   actions: {
     connect() {
-      if (this.connected || this.connecting) return
-      this.connecting = true
-      const s = connectSocket()
-
-      s.on('connect', () => {
-        this.connected = true
-        this.connecting = false
-        this.error = null
-      })
-
-      s.on('disconnect', () => {
-        this.connected = false
-      })
-
-      s.on('connect_error', (err) => {
-        this.connecting = false
-        this.error = err.message
-      })
+      const socket = getSocket()
+      if (!this.bound) {
+        this.bound = true
+        socket.on('connect', () => {
+          this.connected = true
+          this.connecting = false
+        })
+        socket.on('disconnect', () => { this.connected = false })
+        socket.on('connect_error', () => { this.connecting = false })
+      }
+      if (!socket.connected && !socket.active) {
+        this.connecting = true
+        connectSocket()
+      }
     },
-
-    disconnect() {
-      disconnectSocket()
-      this.connected = false
-      this.connecting = false
-    },
-
-    async emit(event, data) {
+    async emit(event, data = {}) {
+      // Stale score changes must never queue up for replay on reconnect.
+      if (!this.ready || !getSocket().connected) throw new Error('正在恢复连接，请稍后再试')
       return emit(event, data)
-    },
-
-    on(event, handler) {
-      getSocket().on(event, handler)
-    },
-
-    off(event, handler) {
-      getSocket().off(event, handler)
     }
   }
 })

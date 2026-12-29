@@ -1,134 +1,99 @@
 import { defineStore } from 'pinia'
 import { useSocketStore } from './socket.js'
-import { getLastPlayerId } from '@/utils/storage.js'
+import { useHandStore } from './hand.js'
+import { getSocket, emit } from '@/utils/socket.js'
+import { setNickname, setLastRoom, setLastPlayerId, getLastRoom, getLastPlayerId } from '@/utils/storage.js'
+
+// The server sends the same payload as a callback to the author and an event
+// to the other seats. Both paths have to update scores and the hand together.
+const events = {
+  update_settings: 'room_settings_updated',
+  reset_scores: 'scores_reset',
+  add_score: 'scores_updated',
+  make_transfer: 'transfer_made',
+  start_hand: 'hand_started',
+  record_action: 'action_recorded',
+  undo_action: 'action_undone',
+  change_round: 'round_changed',
+  end_hand: 'hand_ended',
+  settle_hand: 'hand_settled'
+}
 
 export const useRoomStore = defineStore('room', {
-  state: () => ({
-    roomId: '',
-    playerId: '',
-    hostId: '',
-    players: [],
-    settings: null,
-    currentHandId: null,
-    currentHand: null,
-    lastAction: null
-  }),
-
+  state: () => ({ roomId: '', playerId: '', hostId: '', players: [], settings: null }),
   getters: {
-    myPlayer(state) {
-      return state.players.find(p => p.id === state.playerId) || null
-    },
-    isHost(state) {
-      return state.playerId && state.hostId === state.playerId
-    },
-    sortedPlayers(state) {
-      return [...state.players].sort((a, b) => b.score - a.score)
-    },
-    connectedPlayers(state) {
-      return state.players.filter(p => p.isConnected)
-    }
+    myPlayer: state => state.players.find(p => p.id === state.playerId),
+    isHost: state => !!state.playerId && state.hostId === state.playerId,
+    sortedPlayers: state => [...state.players].sort((a, b) => b.score - a.score),
+    connectedPlayers: state => state.players.filter(p => p.isConnected)
   },
-
   actions: {
-    initFromState(room, pid) {
+    load({ room, playerId }) {
       this.roomId = room.id
-      this.playerId = pid
+      this.playerId = playerId
       this.hostId = room.hostId
       this.players = room.players
       this.settings = room.settings
-      this.currentHandId = room.currentHandId
-      this.currentHand = room.currentHand
+      useHandStore().hand = room.currentHand
+      setLastRoom(room.id)
+      setLastPlayerId(playerId)
+      setNickname(this.myPlayer.name)
     },
-
-    async createRoom(playerName) {
-      const sock = useSocketStore()
-      const { room, playerId } = await sock.emit('create_room', { playerName })
-      this.initFromState(room, playerId)
+    async enter(method, data) {
+      this.load(await useSocketStore().emit(method, data))
     },
-
-    async joinRoom(roomId, playerName) {
-      const sock = useSocketStore()
-      const { room, playerId } = await sock.emit('join_room', { roomId, playerName })
-      this.initFromState(room, playerId)
-    },
-
-    async reconnectRoom() {
-      const lastRoom = getLastPlayerId()
-      // Reconnection is handled via stored roomId/playerId
-    },
-
-    async leaveRoom(newHostId) {
-      const sock = useSocketStore()
-      sock.emit('leave_room', { newHostId })
-      this.$reset()
-    },
-
-    async updateSettings(settings) {
-      const sock = useSocketStore()
-      const result = await sock.emit('update_settings', { settings })
-      this.settings = result.settings
-    },
-
-    async resetScores(newInitialScore) {
-      const sock = useSocketStore()
-      const result = await sock.emit('reset_scores', { newInitialScore })
-      this.players = result.players
-      if (result.initialScore != null) this.settings.initialScore = result.initialScore
-    },
-
-    async addScore(playerId, amount) {
-      const sock = useSocketStore()
-      const result = await sock.emit('add_score', { playerId, amount })
-      this.players = result.players
-    },
-
-    async makeTransfer(toPlayerId, amount) {
-      const sock = useSocketStore()
-      const result = await sock.emit('make_transfer', { toPlayerId, amount })
-      this.players = result.players
-      return result
-    },
-
-    // Called by socket listener
-    applyPlayerJoined(player) {
-      if (!this.players.find(p => p.id === player.id)) {
-        this.players.push(player)
-      } else {
-        const p = this.players.find(p => p.id === player.id)
-        if (p) p.isConnected = true
+    async restore() {
+      const socket = useSocketStore()
+      if (socket.restoring) return
+      socket.restoring = true
+      try {
+        this.load(await emit('reconnect_room', { roomId: getLastRoom(), playerId: getLastPlayerId() }))
+      } finally {
+        socket.restoring = false
       }
     },
-
-    applyPlayerLeft(playerId) {
-      this.players = this.players.filter(p => p.id !== playerId)
+    leave(newHostId) {
+      getSocket().emit('leave_room', { newHostId })
+      setLastRoom('')
+      setLastPlayerId('')
+      this.$reset()
+      useHandStore().$reset()
     },
-
-    applyPlayerDisconnected(playerId) {
-      const p = this.players.find(p => p.id === playerId)
-      if (p) p.isConnected = false
+    async send(command, data) {
+      const result = await useSocketStore().emit(command, data)
+      this.receive(events[command], result)
     },
-
-    applyPlayerReconnected(playerId) {
-      const p = this.players.find(p => p.id === playerId)
-      if (p) p.isConnected = true
+    receive(event, data) {
+      const game = useHandStore()
+      if (data.players) this.players = data.players
+      if (data.initialScore != null) this.settings.initialScore = data.initialScore
+      if (data.settings) this.settings = data.settings
+      if (event === 'hand_started' || event === 'hand_ended') game.hand = data.hand
+      if (event === 'hand_settled') game.hand = null
+      if (event === 'action_recorded') game.record(data)
+      if (event === 'action_undone') game.undo(data)
+      if (event === 'round_changed' && game.hand) game.hand.currentRound = data.round
+      if (event === 'player_joined' && !this.players.some(p => p.id === data.player.id)) {
+        this.players.push(data.player)
+      }
+      if (event === 'player_left') {
+        this.hostId = data.newHostId
+        if (!game.hand) this.players = this.players.filter(p => p.id !== data.playerId)
+      }
+      if (['player_left', 'player_disconnected', 'player_reconnected'].includes(event)) {
+        const player = this.players.find(p => p.id === data.playerId)
+        if (player) player.isConnected = event === 'player_reconnected'
+      }
     },
-
-    applySettingsUpdated(settings) {
-      this.settings = settings
-    },
-
-    applyScoresReset(players, initialScore) {
-      this.players = players
-      if (initialScore != null) this.settings.initialScore = initialScore
-    },
-
-    applyTransferMade(transfer, players) {
-      this.players = players
-      this.lastAction = { type: 'transfer', data: transfer }
-    },
-
-    applyScoresUpdated(players) {
-      this.players = players
+    listen(onReconnect) {
+      const socket = getSocket()
+      const names = [...Object.values(events), 'player_joined', 'player_left', 'player_disconnected', 'player_reconnected']
+      const listeners = names.map(name => [name, data => this.receive(name, data)])
+      listeners.push(['connect', onReconnect])
+      for (const [event, handler] of listeners) socket.on(event, handler)
+      return () => {
+        for (const [event, handler] of listeners) socket.off(event, handler)
+      }
     }
   }
 })
