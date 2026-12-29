@@ -130,6 +130,10 @@ watch(() => hand.value?.status, (status, previous) => {
   const pages = getCurrentPages()
   const route = pages[pages.length - 1]?.route
   if (status === 'active' && route === 'pages/room/room' && !sheet.value) enterHand()
+  // A reconnect can skip the previous settlement and land in the next hand.
+  if (status === 'active' && route === 'pages/settlement/settlement') {
+    uni.redirectTo({ url: '/pages/hand/hand' })
+  }
   if (status === 'ended' && route === 'pages/hand/hand') {
     uni.redirectTo({ url: '/pages/settlement/settlement' })
   }
